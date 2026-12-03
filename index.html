@@ -102,6 +102,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.16.0/dist/Leaflet.GoogleMutant.js"></script>
 <script src="formato.js"></script>
+<script src="relevo3d.js"></script>
 <script>
 (function () {
   'use strict';
@@ -147,10 +148,10 @@
       '<p class="rodape">Contorno para visualização. Coordenadas oficiais na planta e no memorial.</p>';
   }
 
-  if (!window.L || !window.CwfFormato) {
+  function semMapa() {
     mostrarErro('Sem conexão', 'Não consegui carregar o mapa. Confira a internet do celular e abra de novo.');
-    return;
   }
+  if (!window.CwfFormato) { semMapa(); return; }
 
   var imovel;
   try {
@@ -167,6 +168,29 @@
     return;
   }
   if (imovel.titulo) document.title = imovel.titulo + ' · CWF GEO';
+
+  // ---------------------------------------------------------------- formato 2: o terreno em 3D, sem mapa
+  if (imovel.formato === 2) {
+    if (!window.CwfRelevo3d) { mostrarErro('Página incompleta', 'Fale com a CWF GEO: falta um arquivo na página.'); return; }
+    var fundo = document.getElementById('mapa');
+    fundo.setAttribute('aria-label', 'Terreno do imóvel em 3D');
+    fundo.innerHTML = '<canvas style="width:100%;height:100%;display:block;background:#fff"></canvas>';
+    var tres = window.CwfRelevo3d.criar(fundo.firstChild, imovel);
+    var metros = function (v) { return v.toFixed(1).replace('.', ',') + ' m'; };
+    conteudo.innerHTML = '<div class="corpo-cab"><h1>' + esc(imovel.titulo || 'Imóvel') + '</h1>' +
+      (imovel.municipio ? '<p class="municipio">' + esc(imovel.municipio) + '</p>' : '') + '</div><div class="corpo">' +
+      '<div class="numeros"><div><small>Área</small><b>' + esc(imovel.area) + '</b></div>' +
+      '<div><small>Perímetro</small><b>' + esc(imovel.perimetro) + '</b></div>' +
+      '<div><small>Altitude mínima</small><b>' + metros(imovel.minima) + '</b></div>' +
+      '<div><small>Altitude máxima</small><b>' + metros(imovel.maxima) + '</b></div></div>' +
+      '<div style="height:10px;border-radius:5px;margin:6px 0 2px;background:' + window.CwfRelevo3d.gradiente() + '"></div>' +
+      '<p class="rodape">As cores vão da altitude mínima à máxima. Toque num vértice para ver a altitude dele.</p>' +
+      '<p class="rodape">Arraste para girar e use dois dedos para aproximar. ' +
+      (imovel.exagero > 1 ? 'Altura ampliada ' + esc(imovel.exagero) + ' vezes.' : 'Altura real.') + '</p></div>';
+    fundo.addEventListener('click', function () { recolher(true); });
+    return;
+  }
+  if (!window.L) { semMapa(); return; }
 
   // ---------------------------------------------------------------- mapa e fundos
   var mapa = L.map('mapa', { zoomControl: true, maxZoom: ZOOM_MAX, attributionControl: true });

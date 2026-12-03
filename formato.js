@@ -124,16 +124,80 @@
     return r;
   }
 
+  // formato 2: o terreno do relevo (par de cwf/relevo_link.py). Altitudes em meio metro; x, y em metros de e0, n0.
+  function lerFormato2(L) {
+    var r = { formato: 2, titulo: L.txt(), municipio: L.txt(), area: L.txt(), perimetro: L.txt() };
+    r.fuso = L.get(6);
+    r.e0 = L.get(24);
+    r.n0 = L.get(24);
+    r.passo = L.eg(5);
+    r.nx = L.eg(5);
+    r.ny = L.eg(5);
+    r.azimute = L.get(9);
+    r.exagero = L.eg(2);
+    r.minima = L.get(16) / 10;     // do imóvel, como na folha (a grade inclui a margem de fora)
+    r.maxima = L.get(16) / 10;
+    var total = r.nx * r.ny, i;
+    if (total < 4 || total > 40000) throw Erro('quebrado', 'Link mexido.');
+    var completa = L.get(1) === 1, tem = [];
+    for (i = 0; i < total; i++) tem.push(completa || L.get(1) === 1);
+    var kz = L.get(4), q = [], anterior = 0, primeira = true;
+    for (i = 0; i < total; i++) {
+      if (!tem[i]) { q.push(null); continue; }
+      var col = i % r.nx, lin = Math.floor(i / r.nx);
+      var a = col ? q[i - 1] : null, b = lin ? q[i - r.nx] : null, c = (col && lin) ? q[i - r.nx - 1] : null;
+      var prevista = (a !== null && b !== null && c !== null) ? a + b - c
+        : (a !== null ? a : (b !== null ? b : anterior));
+      anterior = prevista + L.zz(primeira ? 11 : kz);
+      primeira = false;
+      q.push(anterior);
+    }
+    r.z = q.map(function (v) { return v === null ? null : v / 2; });
+    var n = L.eg(4), kxy = L.get(4), kh = L.get(4), x = 0, y = 0, h = 0;
+    r.contorno = [];
+    for (i = 0; i < n; i++) {
+      x += L.zz(i === 0 ? 11 : kxy);
+      y += L.zz(i === 0 ? 11 : kxy);
+      h += L.zz(i === 0 ? 11 : kh);
+      r.contorno.push([x, y, h / 10]);
+    }
+    r.lados = [];
+    for (i = 0; i < n; i++) r.lados.push([null, 'estrada', 'agua'][L.get(2)] || null);
+    r.estimados = [];
+    for (i = 0; i < n; i++) r.estimados.push(L.get(1) === 1);
+    r.codigos = [];
+    if (L.get(1) === 1) {
+      var comecos = [], antes = {}, total_ = L.eg(1);
+      for (i = 0; i < total_; i++) comecos.push(L.txt());
+      for (i = 0; i < n; i++) {
+        var c_ = L.eg(0), largura = L.eg(2);
+        if (c_ >= comecos.length || largura > 9) throw Erro('quebrado', 'Link mexido.');
+        var codigo = comecos[c_];
+        if (largura) {
+          antes[c_] = (antes[c_] || 0) + L.zz(4);
+          codigo += ('000000000' + antes[c_]).slice(-largura);
+        }
+        r.codigos.push(codigo);
+      }
+    }
+    return r;
+  }
+
   function ler(trecho) {
     var s = String(trecho || '').replace(/^#/, '');
     try { s = decodeURIComponent(s); } catch (e) { /* fica como veio */ }
     s = s.replace(/\s+/g, '').toUpperCase();
     if (!s) throw Erro('vazio', 'Este endereço não traz um imóvel.');
     var formato = ALFABETO.indexOf(s.charAt(0));
-    if (formato !== 1) throw Erro('formato', 'Este QR é de uma versão mais nova: atualize a página.');
+    if (formato !== 1 && formato !== 2) throw Erro('formato', 'Este QR é de uma versão mais nova: atualize a página.');
     var b = deBase43(s.slice(1));
-    if (b.length < 2 || crc8(b, b.length - 1) !== b[b.length - 1]) throw Erro('quebrado', 'Link incompleto ou mexido.');
-    return lerFormato1(new Leitor(b, b.length - 1));
+    // no formato 2 o CRC cobre também o número do formato: um link do 1 com o número trocado não passa
+    var conferido = formato === 1 ? b : [formato].concat(b);
+    if (b.length < 2 || crc8(conferido, conferido.length - 1) !== b[b.length - 1]) {
+      throw Erro('quebrado', 'Link incompleto ou mexido.');
+    }
+    var L = new Leitor(b, b.length - 1);
+    return formato === 1 ? lerFormato1(L) : lerFormato2(L);
   }
 
   raiz.CwfFormato = { ler: ler, ALFABETO: ALFABETO };
